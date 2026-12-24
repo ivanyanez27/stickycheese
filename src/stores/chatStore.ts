@@ -29,11 +29,36 @@ function loadConversations(): Conversation[] {
   return [];
 }
 
+const STREAM_SAVE_INTERVAL_MS = 1000;
+let queuedConversations: Conversation[] | null = null;
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
 function saveConversations(conversations: Conversation[]) {
+  // Every save writes the whole store, so it replaces whatever was queued.
+  clearTimeout(saveTimer);
+  saveTimer = undefined;
+  queuedConversations = null;
   try {
     localStorage.setItem('sc-conversations', JSON.stringify(conversations));
   } catch {}
 }
+
+function flushQueuedSave() {
+  if (queuedConversations) saveConversations(queuedConversations);
+}
+
+// Saving serializes every conversation, attached images included. A streamed reply
+// updates the store once per token, so batch those saves instead of writing each one.
+function queueSaveConversations(conversations: Conversation[]) {
+  queuedConversations = conversations;
+  saveTimer ??= setTimeout(flushQueuedSave, STREAM_SAVE_INTERVAL_MS);
+}
+
+// Closing or backgrounding the tab mid-reply must not lose the queued text.
+window.addEventListener('pagehide', flushQueuedSave);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushQueuedSave();
+});
 
 function loadTheme(): 'dark' | 'light' {
   try {
@@ -228,11 +253,14 @@ export const useChatStore = create<ChatState>((set, get) => {
           updatedAt: Date.now(),
         };
       });
-      saveConversations(conversations);
+      queueSaveConversations(conversations);
       set({ conversations });
     },
 
-    setStreaming: (streaming) => set({ isStreaming: streaming }),
+    setStreaming: (streaming) => {
+      if (!streaming) flushQueuedSave();
+      set({ isStreaming: streaming });
+    },
 
     getActiveConversation: () => {
       const { conversations, activeConversationId } = get();
