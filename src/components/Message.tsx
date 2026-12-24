@@ -9,7 +9,10 @@ interface Props {
   message: MessageType;
 }
 
-export const Message: React.FC<Props> = ({ message }) => {
+// Memoized: ChatWindow re-renders on every keystroke and every streamed chunk, and
+// each render here re-parses the Markdown and re-highlights the code. The store keeps
+// the same object for messages that did not change, so only the edited one re-renders.
+export const Message: React.FC<Props> = React.memo(({ message }) => {
   const [copied, setCopied] = useState(false);
   const [codeCopied, setCodeCopied] = useState(false);
   const isUser = message.role === 'user';
@@ -154,4 +157,4 @@ export const Message: React.FC<Props> = ({ message }) => {
       </div>
     </div>
   );
-};
+});
